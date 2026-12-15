@@ -1,0 +1,56 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-quoteflow}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-quoteflow}
+      POSTGRES_DB: ${POSTGRES_DB:-quoteflow}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backend/app/storage/init_pgvector.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-quoteflow}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      STORAGE_BACKEND: postgres
+      POSTGRES_DSN: postgresql://${POSTGRES_USER:-quoteflow}:${POSTGRES_PASSWORD:-quoteflow}@postgres:5432/${POSTGRES_DB:-quoteflow}
+      REDIS_URL: redis://redis:6379/0
+      LLM_MODE: ${LLM_MODE:-sandbox}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    expose:
+      - "8000"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
